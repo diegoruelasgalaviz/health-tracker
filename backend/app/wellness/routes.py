@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models import DailyEnergy, DailyNutrition
 from app.services.files import UploadError, mark_import_status, store_uploaded_file
 from app.services.daily_balance import daily_balance
+from app.services import energy_days
 from app.services.exporters.wellness import (
     DailyEnergyCsvExporter,
     DailyEnergyJsonExporter,
@@ -33,6 +34,8 @@ from app.services.validation import JsonSchemaValidationError
 from app.wellness import wellness_bp
 from app.wellness.forms import (
     DailyEnergyImportForm,
+    DailyEnergyEditForm,
+    DailyEnergyDeleteForm,
     DailyEnergyManualForm,
     DailyNutritionImportForm,
     DailyNutritionManualForm,
@@ -58,7 +61,10 @@ def _user_energy_or_404(record_id: int) -> DailyEnergy:
     ).scalar_one_or_none()
     if record is None:
         abort(404)
-    return record
+    canonical = energy_days.view(current_user.id, record.date)
+    if canonical is None:
+        abort(404)
+    return canonical
 
 
 def _user_nutrition_or_404(record_id: int) -> DailyNutrition:
@@ -76,12 +82,87 @@ def _user_nutrition_or_404(record_id: int) -> DailyNutrition:
 @wellness_bp.get("/daily-energy")
 @login_required
 def energy_list():
-    records = db.session.execute(
-        db.select(DailyEnergy)
-        .where(DailyEnergy.user_id == current_user.id)
-        .order_by(DailyEnergy.date.desc())
-    ).scalars()
+    records = energy_days.views(current_user.id)
     return render_template("wellness/energy_list.html", records=records)
+
+
+@wellness_bp.get("/energy")
+@login_required
+def energy_experience():
+    from app.services.energy_history import consultation, local_today
+    today, timezone_name = local_today(current_user, current_app.config['APP_TIMEZONE'])
+    invalid_date = invalid_period = False
+    try:
+        target = date.fromisoformat(request.args['date']) if request.args.get('date') else today
+        if not 1900 <= target.year <= 9998:
+            raise ValueError()
+    except ValueError:
+        invalid_date = True
+        target = today
+    try:
+        period = int(request.args.get('period', 30))
+        if period not in (7, 30, 90):
+            raise ValueError()
+    except ValueError:
+        invalid_period = True
+        period = None
+    if invalid_date or invalid_period:
+        return render_template('wellness/energy_query_error.html', today=today, target=target, period=period,
+                               invalid_date=invalid_date, invalid_period=invalid_period), 400
+    return render_template('wellness/energy_experience.html',
+                           **consultation(current_user.id, target, period),
+                           today=today, timezone_name=timezone_name)
+
+
+def _provenance_page(view, **values):
+    response = current_app.make_response(render_template('wellness/energy_provenance.html', view=view, **values))
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@wellness_bp.get('/energy/sources')
+@login_required
+def energy_sources():
+    from app.services.energy_history import local_today
+    from app.services.energy_provenance import parsed_date, sources
+    try:
+        target = parsed_date(request.args.get('date')) or local_today(current_user, current_app.config['APP_TIMEZONE'])[0]
+    except ValueError:
+        return render_template('wellness/energy_navigation_error.html', filters_error=False), 400
+    return _provenance_page('sources', **sources(current_user.id, target))
+
+
+@wellness_bp.get('/energy/history')
+@login_required
+def energy_history():
+    from app.services.energy_provenance import filters, audit
+    try:
+        selected = filters(request.args)
+    except (ValueError, TypeError):
+        return render_template('wellness/energy_navigation_error.html', filters_error=True), 400
+    data = audit(current_user.id, selected)
+    args = {'from': selected['start'], 'to': selected['end'],
+            'source': selected['source'] or None, 'operation': selected['operation'] or None}
+    data['previous_url'] = url_for('wellness.energy_history', page=data['page'] - 1, **args) if data['page'] > 1 else None
+    data['next_url'] = url_for('wellness.energy_history', page=data['page'] + 1, **args) if data['page'] < data['pages'] else None
+    return _provenance_page('history', **data)
+
+
+@wellness_bp.post('/energy/original')
+@login_required
+def energy_original():
+    from app.services.energy_provenance import download
+    try:
+        # The signed locator travels in the CSRF-protected body, never an access
+        # log URL. This download reads a verified descriptor; it does not write.
+        stream, filename = download(current_user.id, request.form.get('reference', ''))
+    except LookupError:
+        abort(404)
+    response = send_file(stream, mimetype='application/octet-stream', as_attachment=True, download_name=filename)
+    response.call_on_close(stream.close)
+    response.headers['Cache-Control'] = 'private, no-store'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @wellness_bp.route("/daily-energy/import", methods=["GET", "POST"])
@@ -110,6 +191,8 @@ def energy_import():
                 )
             flash(f"No fue posible importar la energía diaria: {error}", "danger")
         else:
+            if getattr(record, '_energy_conflicts', None):
+                flash("Se conservó la propuesta de fuente con conflicto. Revisa el día antes de usar esos valores.", "warning")
             duplicate = file_duplicate or record_duplicate
             mark_import_status(
                 source_file,
@@ -134,6 +217,55 @@ def energy_detail(record_id: int):
         "wellness/energy_detail.html",
         record=_user_energy_or_404(record_id),
     )
+
+
+@wellness_bp.route("/daily-energy/<int:record_id>/edit", methods=["GET", "POST"])
+@login_required
+def energy_edit(record_id):
+    record = _user_energy_or_404(record_id)
+    form = DailyEnergyEditForm(obj=record)
+    if request.method == "GET":
+        form.base_revision.data = str(record.revision)
+    if form.validate_on_submit():
+        try:
+            values = {field: getattr(form, field).data for field in energy_days.FIELDS
+                      if getattr(form, field).data is not None and getattr(form, field).data != ""}
+            clear = [field for field in energy_days.FIELDS if getattr(form, 'clear_' + field).data]
+            updated = energy_days.edit_day(current_user.id, record.date, int(form.base_revision.data), values,
+                                           new_date=form.date.data, clear=clear)
+            db.session.commit()
+        except (energy_days.EnergyConflict, ValueError):
+            db.session.rollback()
+            flash("No se guardó: el día cambió o la fecha destino ya existe. Recarga y revisa.", "danger")
+            return render_template("wellness/energy_edit.html", record=record, form=form), 409
+        return redirect(url_for("wellness.energy_detail", record_id=updated.id))
+    return render_template("wellness/energy_edit.html", record=record, form=form)
+
+
+@wellness_bp.route("/daily-energy/<int:record_id>/delete", methods=["GET", "POST"])
+@login_required
+def energy_delete(record_id):
+    record = _user_energy_or_404(record_id)
+    form = DailyEnergyDeleteForm()
+    if request.method == "GET":
+        form.base_revision.data = str(record.revision)
+        form.source_public_id.data = request.args.get('source', '')
+    source = next((row for row in record.evidence if row.public_id == form.source_public_id.data), None)
+    if form.source_public_id.data and source is None:
+        abort(404)
+    if form.validate_on_submit():
+        try:
+            if source:
+                energy_days.delete_evidence(current_user.id, record.date, source.public_id, int(form.base_revision.data))
+            else:
+                energy_days.delete_day(current_user.id, record.date, int(form.base_revision.data))
+            db.session.commit()
+        except (energy_days.EnergyConflict, ValueError):
+            db.session.rollback()
+            flash("El día cambió. Recarga antes de eliminar.", "danger")
+            return render_template("wellness/energy_delete.html", record=record, form=form, source=source), 409
+        return redirect(url_for("wellness.energy_list"))
+    return render_template("wellness/energy_delete.html", record=record, form=form, source=source)
 
 
 @wellness_bp.get("/daily-energy/<int:record_id>/export/<string:format_name>")
@@ -193,6 +325,8 @@ def nutrition_import():
                 )
             flash(f"No fue posible importar la nutrición diaria: {error}", "danger")
         else:
+            if getattr(record, '_energy_conflicts', None):
+                flash("Se conservó la propuesta de fuente con conflicto. Revisa el día antes de usar esos valores.", "warning")
             duplicate = file_duplicate or record_duplicate
             mark_import_status(
                 source_file,
@@ -225,6 +359,8 @@ def nutrition_detail(record_id: int):
 @login_required
 def nutrition_export(record_id: int, format_name: str):
     record = _user_nutrition_or_404(record_id)
+    if record.authority is not None:
+        abort(409, description="Este día requiere export de cuenta/backup 2.0 para conservar micros, autoridad y snapshots.")
     exporter = NUTRITION_EXPORTERS.get(format_name)
     if exporter is None:
         abort(404)
@@ -302,6 +438,8 @@ def manual_energy():
                 )
             flash(f"No fue posible guardar la energía diaria: {error}", "danger")
         else:
+            if getattr(record, '_energy_conflicts', None):
+                flash("Se conservó la propuesta de fuente con conflicto. Revisa el día antes de usar esos valores.", "warning")
             duplicate = file_duplicate or record_duplicate
             mark_import_status(
                 source_file,
@@ -332,7 +470,7 @@ def manual_nutrition():
     ).scalars().all()
     recipes = db.session.execute(
         db.select(Recipe)
-        .where(Recipe.user_id == current_user.id, Recipe.is_active.is_(True))
+        .where(Recipe.user_id == current_user.id, Recipe.is_active.is_(True), Recipe.nutrition_snapshot_json.is_(None))
         .order_by(Recipe.name.asc())
     ).scalars().all()
     form.food_product_id.choices = [(0, "— Ninguno —")] + [(p.id, p.name) for p in products]
@@ -427,6 +565,8 @@ def manual_nutrition():
                 )
             flash(f"No fue posible guardar la nutrición diaria: {error}", "danger")
         else:
+            if getattr(record, '_energy_conflicts', None):
+                flash("Se conservó la propuesta de fuente con conflicto. Revisa el día antes de usar esos valores.", "warning")
             duplicate = file_duplicate or record_duplicate
             mark_import_status(
                 source_file,

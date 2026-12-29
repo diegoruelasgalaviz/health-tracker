@@ -1,35 +1,35 @@
 # Handoff activo
 
-Índice de reglas y guías: [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md).
-
 ## Estado actual
 
-- Base productiva: `d143a07c92c5a93c97040a69ead9449251d29025`, PR #8 desplegado previamente.
-- Rama `fix/gym-import-draft-persistence`: borradores normalizados persistentes para el flujo de importación Gym.
-- Reutiliza parser, resolver y publicación oficial. Una única migración mínima `20260928_0043`; no se aplica a producción en esta entrega.
+- Producción permanece en el squash PR #30 `12bad71a60b96b57d282cfaf745fc0dc4ed27ab6`, estable según el cierre autorizado del 29-10. MariaDB 0046; ninguna acción de despliegue en esta corrección.
+- La aceptación autenticada anterior falló funcionalmente: 21 detectados, 1 listo/20 pendientes, cero consumos confirmados o productos creados. Se conservan la revisión #29 y el fork #30. No afirmar aceptación productiva 21/0 a partir de QA.
+- Rama correctiva sobre master: `codex/nutrition-import-legacy-semantics`. [Contrato legacy, diagnóstico y evidencia](NUTRITION_IMPORT_LEGACY_SEMANTICS.md).
+- Índice de reglas y guías: [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md). Los antecedentes de UX y porciones quedan en [UX](NUTRITION_IMPORT_UX.md) y [PR #30](NUTRITION_IMPORT_CONSUMED_FIX.md).
 
 ## Trabajo en curso
 
-- Hotfix y contrato en [GYM_IMPORT_DRAFT_PERSISTENCE.md](GYM_IMPORT_DRAFT_PERSISTENCE.md).
-- Autosave privado, refresh/reopen, confirmación sin original, conflictos de revisión y recibo idempotente.
-- QA exclusivamente ficticia y bases efímeras. No copiar archivos, rutinas ni mappings personales al repositorio.
+- Gate de revisión corregido: huella semántica, invalidación de POST posteriores y exclusión de filas editadas del grupo sin perder el resto. Diagnóstico privado real anterior al merge: 18 agrupables; existen excepciones legítimas, no prometer 21/0.
+
+- Adaptador semántico diario 1.0: totales por elemento, bases explícitas por 100 g/ml y por unidad; revisión agrupada sólo con fundamento documentado. Declaraciones suficientes sin identidades obligatorias.
+- Extractor `nutrition-legacy-semantics-v3`; nuevo fork trazable desde #29/#30, sin renovar firmas ni copiar consentimiento. Conserva correcciones, originales y revisiones previas.
+- Fixture ficticia de estructura legacy de 21 elementos/20 sin base explícita. Ambigüedades, marcadores y equivalencias aproximadas requieren decisión; estimaciones etiquetadas y nutrientes ausentes desconocidos.
+- Sin migraciones, dependencias, escritores nuevos, guardado parcial ni Nutrition Intelligence C.
 
 ## Bloqueadores y riesgos
 
-- Las decisiones antiguas no estaban guardadas en servidor. Recuperación desde una pestaña del navegador solo si se comprueba que conserva el formulario; no reconstruir desde logs.
-- La migración es necesaria para persistir trabajo antes de que exista una rutina. No reutilizar drafts de sesiones, auditoría ni restore para otro dominio.
-- Cambia la retención de originales únicamente en nuevas importaciones Gym: se conserva contenido normalizado y procedencia, sin bytes de upload.
+- El propietario autoriza cerrar la revisión 5704011429, squash y despliegue de sólo web tras los gates. La confirmación de consumos reales continúa prohibida en esta ejecución.
+- Esta entrega no reabre la sesión productiva ni copia el archivo personal a QA. El diagnóstico público se limita a agregados de la aceptación autorizada anterior.
+- Confirmaciones concurrentes pueden producir un 409 seguro en el intento perdedor durante el hueco de auditoría; el reintento devuelve el recibo existente sin duplicar.
+- Mantener datos actuales ante recuperación: sólo imagen web compatible, nunca restaurar backups antiguos sobre escrituras nuevas.
 
 ## Siguiente paso
 
-- Entrega con commit `fix: persist gym import mapping progress` y push de la rama; siguiente paso: revisión para PR.
-- Sin merge, NAS, tag, AI Coach, descargas de medios ni cambios en mappings reales.
+- Revisar el PR correctivo con el informe y la evidencia. Después de aprobarlo, preparar actualización de sólo web con backup nuevo verificado y restore aislado.
+- Repetir aceptación real y medir listos, ambigüedades, decisiones y equivalencias pendientes. No confirmar consumos personales sin autorización posterior expresa.
 
 ## Pruebas relevantes
 
-- `backend/tests/test_gym_import_drafts.py`: expiración/ausencia física, autosave, reapertura, cancelación, CSRF/ownership, historial, rollback e idempotencia.
-- MariaDB focal: 12 pruebas PASS, incluyendo carreras de guardado y confirmación. Migración upgrade/downgrade y db check PASS en schema efímero.
-- Suite backend completa: 1119 PASS, 26 gates opcionales omitidos. Autosave JavaScript: 4 PASS con `node --test scripts/gym/test_draft_autosave.cjs`.
-- QA local con seis ejercicios: original eliminado, draft envejecido 60 días, refresh/cierre/reapertura, conflicto entre pestañas, fallo de red y reintento, corrección manual y confirmación PASS. Historial ficticio conservado.
-- Responsive: anchos 360, 390, 430, 768, 1024 y 1366 sin overflow; captura móvil 390 × 844. Cancelación sin mappings personales PASS.
-- Recuperación del incidente real no confirmada: Edge no es accesible desde esta sesión; conservar la pestaña abierta sin recargar. No se modificó producción.
+- SQLite focal: estructura legacy, escalado una sola vez, estados/procedencia, owner, CSRF, firma, consentimiento, rollback, historial y export/restore.
+- MariaDB local efímera RC/RR 0046: ocho escenarios #29/#30 vigentes/vencidos, fork concurrente, correcciones conservadas, confirmación/replay atómicos y GET sin DML/DDL.
+- Flask real en móvil/escritorio con usuarios ficticios: 1/20 anterior → 3/18 tras extracción → 21/0 tras interpretación y dos excepciones conscientes; cero productos. Capturas en el informe.

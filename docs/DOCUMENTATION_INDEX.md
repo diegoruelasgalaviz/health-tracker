@@ -14,6 +14,24 @@ Usa este archivo para cargar solo el contexto necesario. Las reglas canónicas i
 
 ## Uso diario y web
 
+- Universal Nutrition Import: [RFC y contrato HTNX 1.0](NUTRITION_EXCHANGE_RFC.md), [motor de preparación](NUTRITION_EXCHANGE_ENGINE.md) e [interfaz web y validación](NUTRITION_EXCHANGE_WEB.md).
+
+- Importación nutricional simplificada: [auditoría, métricas, recibos y QA](NUTRITION_IMPORT_UX.md). Tres pantallas, excepciones agrupadas, confirmación global; PR independiente sin merge ni despliegue.
+
+- Nutrition Intelligence 3.0 A: [implementación, auditoría de catálogo y QA](NUTRITION_INTELLIGENCE_3_A.md), [cierre productivo](NUTRITION_INTELLIGENCE_3_A_PRODUCTION.md). B: [candidatos revisables implementados para PR](NUTRITION_INTELLIGENCE_3_B.md), [arquitectura de enriquecimiento](NUTRITION_INTELLIGENCE_3_B_DESIGN.md); sin llamada a IA, merge o despliegue de B.
+
+- Energy Experience 2.0: [ENERGY_EXPERIENCE_2_0.md](ENERGY_EXPERIENCE_2_0.md), dirección y arquitectura; [QA de A](ENERGY_EXPERIENCE_2_0_A_QA.md), [cierre A](ENERGY_EXPERIENCE_2_0_A_PRODUCTION.md), [alcance B](ENERGY_EXPERIENCE_2_0_B.md), [cierre B](ENERGY_EXPERIENCE_2_0_B_PRODUCTION.md), [alcance C](ENERGY_EXPERIENCE_2_0_C.md), [cierre productivo C](ENERGY_EXPERIENCE_2_0_C_PRODUCTION.md) y [D para revisión](ENERGY_EXPERIENCE_2_0_D.md), con [auditoría de accesibilidad](ENERGY_EXPERIENCE_2_0_D_ACCESSIBILITY.md) y [seguimiento Narrador/zoom/TTL](ENERGY_EXPERIENCE_2_0_D_ASSISTED_CLOSEOUT.md). A+B+C+D operativas: [cierre productivo D](ENERGY_EXPERIENCE_2_0_D_PRODUCTION.md), con deuda de accesibilidad conocida. Siguiente revisión: [Resumen de salud unificado](UNIFIED_HEALTH_SUMMARY_DESIGN.md) y [prototipo local](../design/unified-health-summary/README.md), con [implementación y QA Flask](UNIFIED_HEALTH_SUMMARY_IMPLEMENTATION.md) para PR, sin merge/despliegue.
+- Cierre productivo Energía #18: [ENERGY_18_PRODUCTION_CLOSEOUT.md](https://github.com/Donbumo/health-tracker/issues/18), despliegue 0046, backups, correcciones autorizadas y smoke.
+- Recuperación 0046: [ENERGY_0046_RECOVERY_RUNBOOK.md](ENERGY_0046_RECOVERY_RUNBOOK.md), backup consistente, DDL parcial, imagen compatible, nuevas escrituras y validación QA aislada.
+- Corrección P0 Energía diaria: [DAILY_ENERGY_ISSUE_18.md](DAILY_ENERGY_ISSUE_18.md), canónico/evidencias, 0046, QA y gate de recuperación productiva.
+
+- Nutrition Experience 2.1 (implementación local, pendiente de revisión): [implementación](NUTRITION_EXPERIENCE_2_1_IMPLEMENTATION.md), [QA/compatibilidad](NUTRITION_EXPERIENCE_2_1_QA.md), [catálogo](NUTRITION_EXPERIENCE_2_1_CATALOG.md), [importación](NUTRITION_EXPERIENCE_2_1_IMPORT.md) y [comparación visual](NUTRITION_EXPERIENCE_2_1_VISUAL.md).
+- Corrección final Nutrition 2.1: [NUTRITION_EXPERIENCE_2_1_FINAL_REVIEW.md](NUTRITION_EXPERIENCE_2_1_FINAL_REVIEW.md), seis ajustes de producto, evidencia y stop gate.
+
+- Implementación Nutrition Intelligence 2.0: [NUTRITION_INTELLIGENCE_2_IMPLEMENTATION.md](NUTRITION_INTELLIGENCE_2_IMPLEMENTATION.md), contratos productivos, QA y gates; [NUTRITION_CATALOG_EVALUATION.md](NUTRITION_CATALOG_EVALUATION.md), muestra reproducible y decisión de fuente.
+
+- Nutrition Intelligence 2.0 (base de diseño aprobada): [NUTRITION_INTELLIGENCE_2.md](NUTRITION_INTELLIGENCE_2.md), auditoría, contratos conceptuales y convivencia legacy; [NUTRITION_CATALOG_SOURCES.md](NUTRITION_CATALOG_SOURCES.md), comparación documental de fuentes locales; [NUTRITION_INTELLIGENCE_2_QA.md](NUTRITION_INTELLIGENCE_2_QA.md), prototipo, capturas y gate de revisión.
+
 - Borradores de importación Gym: [GYM_IMPORT_DRAFT_PERSISTENCE.md](GYM_IMPORT_DRAFT_PERSISTENCE.md), autosave, reanudación y confirmación sin original.
 
 - Vínculos personales de ejercicios: [EXERCISE_MAPPING_ASSISTANT.md](EXERCISE_MAPPING_ASSISTANT.md), revisión manual, aliases e historial.
@@ -88,3 +106,7 @@ No leas `history/` para una tarea normal. Si un archivo histórico contradice sc
 - Medios de Gym por identidad, cobertura y QA: [GYM_EXERCISE_MEDIA.md](GYM_EXERCISE_MEDIA.md).
 
 - Propuesta futura de catálogo externo y mappings: [GYM_EXTERNAL_CATALOG_PROPOSAL.md](GYM_EXTERNAL_CATALOG_PROPOSAL.md).
+
+- Corrección funcional de consumos declarados sin catálogo: [contrato, escenario de 21 filas y QA reproducible](NUTRITION_IMPORT_CONSUMED_FIX.md).
+
+- Contrato legacy diario y revisión agrupada tras aceptación fallida: [corrección semántica y QA estructural](NUTRITION_IMPORT_LEGACY_SEMANTICS.md).

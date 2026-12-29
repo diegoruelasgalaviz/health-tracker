@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, BinaryIO, Callable
+
+from flask import current_app
 
 from app.extensions import db
 from app.models import (
@@ -21,6 +23,7 @@ from app.services.exporters.base import (
     BaseExporter,
     ExportArtifact,
     ExportError,
+    iter_json_bytes,
     serialize_json,
 )
 from app.services.exporters.medical_lab import build_medical_lab_document
@@ -53,13 +56,14 @@ def _daily_balances(
     nutrition_records: list[DailyNutrition],
     energy_records: list[DailyEnergy],
 ) -> list[dict[str, Any]]:
+    from app.services.nutrition_intelligence import comparison_value
     nutrition_by_date = {record.date: record for record in nutrition_records}
     energy_by_date = {record.date: record for record in energy_records}
     balances = []
     for target_date in sorted(nutrition_by_date.keys() | energy_by_date.keys()):
         nutrition = nutrition_by_date.get(target_date)
         energy = energy_by_date.get(target_date)
-        consumed = nutrition.calories if nutrition is not None else None
+        consumed = comparison_value(nutrition, 'calories')
         expended = energy.total_calories if energy is not None else None
         balances.append(
             {
@@ -204,13 +208,15 @@ def _export_record_metadata(record: ExportRecord, user_id: int) -> dict[str, Any
     }
 
 
-def build_user_data_document(user: User, user_id: int) -> dict[str, Any]:
+def build_user_data_document(user: User, user_id: int, *, validate_bundle: bool = True) -> dict[str, Any]:
     if user.id != user_id:
         raise ExportError("User export does not belong to this user")
 
     weigh_ins = _records(WeighIn, user_id, WeighIn.recorded_at, WeighIn.id)
     nutrition = _records(DailyNutrition, user_id, DailyNutrition.date, DailyNutrition.id)
     energy = _records(DailyEnergy, user_id, DailyEnergy.date, DailyEnergy.id)
+    from app.services.energy_days import views
+    canonical_energy = views(user_id)
     food_products = _records(FoodProduct, user_id, FoodProduct.id)
     recipes = _records(Recipe, user_id, Recipe.id)
     plans = _records(TrainingPlan, user_id, TrainingPlan.created_at, TrainingPlan.id)
@@ -239,7 +245,7 @@ def build_user_data_document(user: User, user_id: int) -> dict[str, Any]:
 
     load_profiles = _records(ExerciseLoadProfile, user_id, ExerciseLoadProfile.id)
 
-    return {
+    document = {
         "schema_version": "1.0",
         "type": "user_data_export",
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -255,7 +261,7 @@ def build_user_data_document(user: User, user_id: int) -> dict[str, Any]:
             "food_products": [
                 _food_product_document(product, user_id) for product in food_products
             ],
-            "recipes": [build_recipe_export_document(recipe) | {"id": recipe.id} for recipe in recipes],
+            "recipes": [build_recipe_export_document(recipe) | {"id": recipe.id} for recipe in recipes if recipe.nutrition_snapshot_json is None],
             "weigh_ins": [
                 build_weigh_in_document(record, user_id) for record in weigh_ins
             ],
@@ -266,7 +272,7 @@ def build_user_data_document(user: User, user_id: int) -> dict[str, Any]:
             "daily_energy": [
                 build_daily_energy_document(record, user_id) for record in energy
             ],
-            "daily_balances": _daily_balances(nutrition, energy),
+            "daily_balances": _daily_balances(nutrition, canonical_energy),
             "training_plans": [
                 _training_plan_document(plan, user_id) for plan in plans
             ],
@@ -301,15 +307,66 @@ def build_user_data_document(user: User, user_id: int) -> dict[str, Any]:
         },
     }
 
+    from app.services.nutrition_portability import export_bundle
+    bundle = export_bundle(user_id, validate=validate_bundle)
+    if bundle is not None:
+        document['data']['nutrition_intelligence'] = [bundle]
+    return document
+
 
 class UserDataJsonExporter(BaseExporter):
     format_name = "json"
 
     def export(self, resource: User, user_id: int) -> ExportArtifact:
-        document = build_user_data_document(resource, user_id)
-        validate_json_document(document, "user_data_export")
         return ExportArtifact(
-            content=serialize_json(document),
+            content=serialize_json(validated_user_data_document(resource, user_id)),
             mimetype="application/json",
             extension="json",
         )
+
+    def write(
+        self, resource: User, user_id: int, output: BinaryIO, *, checkpoint: Callable[[], None] | None = None,
+    ) -> None:
+        if resource.id != user_id:
+            raise ExportError("User export does not belong to this user")
+        document = _read_account_snapshot(user_id)
+        _validate_account_document(document, checkpoint=checkpoint)
+        for chunk in iter_json_bytes(document):
+            if checkpoint is not None:
+                checkpoint()
+            output.write(chunk)
+
+
+def _read_account_snapshot(user_id: int) -> dict[str, Any]:
+    # Login already queried the database. Scope a new session so all domain
+    # reads, including lazy relationships, share a fresh consistent snapshot.
+    with current_app.app_context():
+        engine = db.engine
+        if engine.dialect.name in {"mysql", "mariadb"}:
+            db.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        elif engine.dialect.name == "sqlite" and engine.url.database not in {None, "", ":memory:"}:
+            # The sqlite driver in legacy mode does not begin on SELECT.
+            db.session.connection().exec_driver_sql("BEGIN")
+        owner = db.session.get(User, user_id)
+        if owner is None:
+            raise ExportError("User export owner is unavailable")
+        return build_user_data_document(owner, user_id, validate_bundle=False)
+
+
+def _validate_account_document(
+    document: dict[str, Any], *, checkpoint: Callable[[], None] | None = None,
+) -> None:
+    from app.services.nutrition_portability import validate_bundle
+
+    validate_json_document(document, "user_data_export", checkpoint=checkpoint, reuse_nutrition=True)
+    # The account schema already validated the embedded bundle structurally.
+    for bundle in document["data"].get("nutrition_intelligence", ()):
+        validate_bundle(bundle, validate_schema=False, checkpoint=checkpoint)
+
+
+def validated_user_data_document(
+    user: User, user_id: int, *, checkpoint: Callable[[], None] | None = None,
+) -> dict[str, Any]:
+    document = build_user_data_document(user, user_id, validate_bundle=False)
+    _validate_account_document(document, checkpoint=checkpoint)
+    return document

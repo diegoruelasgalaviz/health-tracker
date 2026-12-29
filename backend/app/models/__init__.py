@@ -1,4 +1,5 @@
 from app.models.daily_energy import DailyEnergy
+from app.models.energy_day import EnergyDay, EnergyEvidenceEvent
 from app.models.activity import (
     Activity,
     ActivityDuplicateCandidate,
@@ -139,3 +140,5 @@ __all__ = [
     "AIToolCall",
     "AIActionDraft",
 ]
+
+from app.models.nutrition_intelligence import (FoodCatalogSource, FoodCatalogRevision, CatalogFood, Nutrient, FoodNutrient, FoodServing, MealDraft, MealLog, NutritionImportDraft, NutritionPlan, NutritionImportReceipt)

@@ -488,7 +488,7 @@ def _serialize_records(
                 data[field] = getattr(row, field)
             output["custom_foods"].append(_record("custom_foods", row.public_id, data, row.revision))
     if "steps" in sections:
-        rows = [row for row in _query(DailyEnergy, user.id, DailyEnergy.date, DailyEnergy.public_id) if row.steps is not None and _in_range(row.date, start, end)]
+        rows = [row for row in _query(DailyEnergy, user.id, DailyEnergy.date, DailyEnergy.public_id) if row.steps is not None and row.deleted_at is None and _in_range(row.date, start, end)]
         output["steps"] = []
         for row in rows:
             source = _safe_source(row.source); sources.setdefault(source, set()).add("steps")
@@ -627,6 +627,14 @@ def create_export(user: User, payload: dict, raw_idempotency_key: str) -> tuple[
     if not isinstance(raw_idempotency_key, str) or not raw_idempotency_key.strip() or len(raw_idempotency_key) > 200:
         raise PortabilityExportError("idempotency_required", "Se requiere Idempotency-Key.")
     sections, start, end, include_attachments, include_medical_attachments, identifiable, include_activity_series, include_activity_coordinates = _request(payload)
+    if set(sections) & {"nutrition_entries", "custom_foods"}:
+        from app.models.nutrition_intelligence import MealLog, NutritionPlan, NutritionImportReceipt
+        has_snapshots = db.session.execute(db.select(MealLog.id).where(MealLog.user_id==user.id).limit(1)).first()
+        has_vectors = db.session.execute(db.select(FoodProduct.id).where(FoodProduct.user_id==user.id, FoodProduct.nutrition_json.is_not(None)).limit(1)).first()
+        has_plans = db.session.execute(db.select(NutritionPlan.id).where(NutritionPlan.user_id==user.id).limit(1)).first()
+        has_receipts = db.session.execute(db.select(NutritionImportReceipt.id).where(NutritionImportReceipt.user_id==user.id).limit(1)).first()
+        if has_snapshots or has_vectors or has_plans or has_receipts:
+            raise PortabilityExportError("snapshot_format_required", "Portable v1 no conserva micros/snapshots/planes. Usa export completo de cuenta o backup con Nutrition Intelligence.", 409)
     normalized = {"sections": sections, "date_from": start.isoformat() if start else None, "date_to": end.isoformat() if end else None,
         "include_attachments": include_attachments, "include_medical_attachments": include_medical_attachments,
         "include_identifiable_profile": identifiable, "include_activity_series": include_activity_series,
